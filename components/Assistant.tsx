@@ -2,9 +2,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Send, Bot, User as UserIcon, Loader2, Navigation, Sparkles, Wand2, Zap, AlertCircle } from 'lucide-react';
-import { getSmartNavigationStream } from '../services/aiService';
+import { getSmartNavigationStream, StreamChunk } from '../services/aiService';
 import { Station } from '../types';
-import { GenerateContentResponse } from '@google/genai';
 
 interface Message {
   id: string;
@@ -80,7 +79,7 @@ const Assistant: React.FC<AssistantProps> = ({ activeStation }) => {
       let fullText = '';
 
       for await (const chunk of stream) {
-        const c = chunk as GenerateContentResponse;
+        const c = chunk as StreamChunk;
         const text = c.text || '';
         fullText += text;
 

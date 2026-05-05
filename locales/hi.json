@@ -8,7 +8,7 @@
         "station_map": "स्टेशन मानचित्र",
         "ai_assistant": "एआई सहायक",
         "admin_panel": "प्रशासन पैनल",
-        "official_login": "स्टाफ लॉगिन",
+        "official_login": "लॉगिन",
         "logout": "लॉग आउट",
         "view_network": "नेटवर्क देखें",
         "explore_system": "सिस्टम का अन्वेषण करें",
@@ -16,7 +16,7 @@
         "search": "खोजें",
         "search_placeholder": "ट्रेनें या सुविधाएं खोजें...",
         "loading": "लोड हो रहा है...",
-        "login": "सुरक्षित लॉगिन",
+        "login": "लॉगिन",
         "verifying": "साख सत्यापित कर रहा है...",
         "error_login": "प्रमाणीकरण विफल। पहुंच कुंजियों की जांच करें।",
         "official_staff_access": "कर्मचारी पहुंच",
@@ -165,7 +165,8 @@
         "estimated": "अनुमानित",
         "provision_amenity": "सुविधा का प्रावधान",
         "map_new_units": "स्थानिक डेटाबेस में नई वाणिज्यिक इकाइयों, चिकित्सा सुविधाओं, या टर्मिनल निकास को मैप करें।",
-        "launch_provisioning": "प्रावधान फ़ॉर्म लॉन्च करें"
+        "launch_provisioning": "प्रावधान फ़ॉर्म लॉन्च करें",
+        "generate_system_report": "सिस्टम रिपोर्ट उत्पन्न करें"
     },
     "services": {
         "FOOD": "फूड कोर्ट",

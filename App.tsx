@@ -1,5 +1,6 @@
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import useLocalStorage from './hooks/useLocalStorage';
 import { useTranslation } from 'react-i18next';
 import Layout from './components/Layout';
 import Dashboard from './components/Dashboard';
@@ -9,10 +10,12 @@ import Schedule from './components/Schedule';
 import AdminPanel from './components/AdminPanel';
 import StationMap from './components/StationMap';
 import Home from './components/Home';
-import { MOCK_USERS, MOCK_STATIONS, MOCK_TRAINS } from './mockData';
+import AuthorityPanel from './components/AuthorityPanel';
+import { MOCK_USERS, MOCK_STATIONS, MOCK_TRAINS, MOCK_TRAINS_BY_CITY } from './mockData';
 import { User, Station, Train } from './types';
-import { Train as TrainIcon, Lock, Mail, ArrowRight, ShieldCheck } from 'lucide-react';
-import { fetchLiveStation } from './services/railApiService';
+import { Train as TrainIcon, Lock, Mail, ArrowRight, ShieldCheck, User as UserIcon } from 'lucide-react';
+import { fetchLiveStation, fetchTrainsForCity } from './services/railApiService';
+import { fetchStations, fetchTrainsByStation, saveStations, login, register, logout, getStoredUser } from './services/dataService';
 
 const GUEST_USER: User = {
   id: 'guest',
@@ -21,9 +24,35 @@ const GUEST_USER: User = {
   email: 'guest@railnavi.com'
 };
 
+const CITY_KEYWORDS: Record<string, string[]> = {
+  "Delhi": ["delhi", "nizamuddin", "ndls", "nzm", "rohilla"],
+  "Mumbai": ["mumbai", "bandra", "cst", "csmt", "lokmanyatilak", "ltt", "central", "bct", "mmct", "bdts", "dadar"],
+  "Nagpur": ["nagpur", "ngp"],
+  "Pune": ["pune"],
+  "Kolkata": ["kolkata", "howrah", "sealdah", "hwh", "sdah"],
+  "Chennai": ["chennai", "central", "egmore", "mas"],
+  "Jaipur": ["jaipur", "jp"],
+  "Ahmedabad": ["ahmedabad", "adi"],
+  "Bengaluru": ["bengaluru", "bangalore", "sbc", "ypr"]
+};
+
+const isStationMatch = (stationName: string | undefined, stationCode: string | undefined, city: string): boolean => {
+  if (!stationName) return false;
+  const nameLower = stationName.toLowerCase();
+  const codeLower = (stationCode || "").toLowerCase();
+  const cityLower = city.toLowerCase();
+  
+  // 1. Direct city name match
+  if (nameLower.includes(cityLower)) return true;
+  
+  // 2. Keyword-based match
+  const keywords = CITY_KEYWORDS[city] || [];
+  return keywords.some(keyword => nameLower.includes(keyword) || codeLower.includes(keyword));
+};
+
 const parseTime = (timeStr: string): number => {
-  if (!timeStr || timeStr === '--:--') return Infinity;
-  const match = timeStr.match(/(\d+):(\d+)\s*(AM|PM)?/i);
+  if (!timeStr || timeStr === '--:--' || timeStr === 'First' || timeStr === 'Last') return Infinity;
+  const match = timeStr.match(/(\d+)[:.](\d+)\s*(AM|PM)?/i);
   if (!match) return Infinity;
   let hours = parseInt(match[1], 10);
   const minutes = parseInt(match[2], 10);
@@ -50,66 +79,143 @@ const sortTrains = (trainList: Train[]) => {
 
 const App: React.FC = () => {
   const [user, setUser] = useState<User>(GUEST_USER);
-  const [stations, setStations] = useState<Station[]>(MOCK_STATIONS);
+  const [stations, setStations] = useLocalStorage<Station[]>('railnavi_stations', []);
   const [trains, setTrains] = useState<Train[]>([]);
-  const [activeStationId, setActiveStationId] = useState<string>(stations[0]?.id || '');
+  const [activeStationId, setActiveStationId] = useState<string>('');
 
-  // Add a dedicated effect to initialize and occasionally re-sort mock data when API falls back
-  React.useEffect(() => {
-    setTrains(sortTrains(MOCK_TRAINS));
-    const timer = setInterval(() => {
-      setTrains(prev => sortTrains(prev));
-    }, 60000);
-    return () => clearInterval(timer);
+  // Initial Data Load
+  useEffect(() => {
+    const loadInitialData = async () => {
+      const loadedStations = await fetchStations();
+      setStations(loadedStations);
+      if (loadedStations.length > 0) {
+        setActiveStationId(loadedStations[0].id);
+      }
+
+      // Check for stored user session & restore view
+      const storedUser = getStoredUser();
+      if (storedUser && storedUser.id !== 'guest') {
+        setUser(storedUser);
+        if (storedUser.role === 'STATION_AUTHORITY') {
+          setCurrentView('authority');
+        } else if (storedUser.role === 'ADMIN') {
+          setCurrentView('admin');
+        } else {
+          setCurrentView('dashboard');
+        }
+      }
+    };
+    loadInitialData();
   }, []);
+  const [isLiveData, setIsLiveData] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [apiError, setApiError] = useState<string | null>(null);
+
+  // Data is now handled exclusively by the city-based effect below
 
   // Derive activeStation from stations to ensure updates from AdminPanel reflect everywhere
-  const activeStation = stations.find(s => s.id === activeStationId) || stations[0] || {} as Station;
+  const activeStation = stations.find(s => s.id === activeStationId) || stations[0] || {
+    id: 'placeholder',
+    name: 'Loading Stations...',
+    code: '...',
+    city: '...',
+    coordinates: { lat: 20, lng: 78 },
+    platforms: [],
+    entryPoints: [],
+    exitPoints: []
+  } as Station;
 
   const [currentView, setCurrentView] = useState('home');
   const [isDark, setIsDark] = useState(true);
+  const [mapTarget, setMapTarget] = useState<{ lat: number, lng: number, name: string } | null>(null);
 
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [loginError, setLoginError] = useState('');
 
-  // Fetch live trains when active station changes
+  // Fetch live trains when active station/city changes
   React.useEffect(() => {
     const loadLiveTrains = async () => {
+      console.log(`[NETWORK] Starting fetch for city: ${activeStation.city}`);
+      setIsLoading(true);
+      setApiError(null);
+      
       try {
-        if (!activeStation.code) return;
-        const response = await fetchLiveStation(activeStation.code, 4);
-        console.log("Live Station API Response:", response);
-        
-        // Map native API response to our Train[] structure if it contains Trains array
-        if (response && response.Status === 'SUCCESS' && Array.isArray(response.Trains)) {
-          const liveTrains: Train[] = response.Trains.map((apiTrain: any) => {
-            const delayArr = parseInt(apiTrain.DelayInArrival || '0', 10);
-            return {
-              id: `api_${apiTrain.TrainNo}_${Date.now()}`,
-              number: apiTrain.TrainNo || 'N/A',
-              name: apiTrain.TrainName || 'Unknown Train',
-              arrivalTime: apiTrain.ExpectedArrival || '--:--',
-              departureTime: apiTrain.ExpectedDeparture || '--:--',
-              platform: parseInt(apiTrain.Platform || '1', 10),
-              status: delayArr > 0 ? 'DELAYED' : 'ON_TIME',
-              delayInMinutes: delayArr > 0 ? delayArr : 0
-            };
-          });
-          if (liveTrains.length > 0) {
-            setTrains(sortTrains(liveTrains));
-          }
+        if (!activeStation.city) {
+          setIsLoading(false);
+          return;
         }
-      } catch (err) {
-        console.error("Error loading live trains, falling back to mock", err);
+        
+        // 1. Try Live API (external)
+        try {
+          const responseData = await fetchTrainsForCity(activeStation.city);
+          if (responseData && responseData.length > 0) {
+            console.log(`[NETWORK] SUCCESS: Received ${responseData.length} trains from external API`);
+            
+            const liveTrains: Train[] = responseData.map((apiResponse: any) => {
+              const trainData = apiResponse.data;
+              const trainNo = parseInt(trainData.train_no, 10);
+              
+              let arrivalTime = '--:--';
+              let departureTime = '--:--';
+              
+              const isArrivalMatch = isStationMatch(trainData.to_stn_name, trainData.to_stn_code, activeStation.city) || trainData.to_stn_code === activeStation.code;
+              const isDepartureMatch = isStationMatch(trainData.from_stn_name, trainData.from_stn_code, activeStation.city) || trainData.from_stn_code === activeStation.code;
+
+              if (isArrivalMatch) {
+                arrivalTime = trainData.to_time || '--:--';
+                departureTime = 'Last'; 
+              } 
+              else if (isDepartureMatch) {
+                arrivalTime = 'First';
+                departureTime = trainData.from_time || '--:--';
+              }
+              else {
+                arrivalTime = trainData.from_time || '--:--';
+                departureTime = trainData.to_time || '--:--';
+              }
+              
+              return {
+                id: `api_${trainData.train_no}_${Date.now()}_${Math.random()}`,
+                number: trainData.train_no || 'N/A',
+                name: trainData.train_name || 'Unknown Train',
+                arrivalTime: arrivalTime,
+                departureTime: departureTime,
+                platform: (trainNo % 10) + 1,
+                status: 'ON_TIME',
+                delayInMinutes: 0
+              };
+            });
+            
+            setTrains(sortTrains(liveTrains));
+            setIsLiveData(true);
+            setIsLoading(false);
+            return; // Exit if external API succeeded
+          }
+        } catch (e) {
+          console.warn("[NETWORK] External API failed, trying internal dataService.");
+        }
+
+        // 2. Try Internal dataService (MongoDB -> localStorage -> Mock)
+        const localTrains = await fetchTrainsByStation(activeStation.code, activeStation.city);
+        setTrains(sortTrains(localTrains));
+        setIsLiveData(true);
+
+      } catch (err: any) {
+        const errorMsg = err.message || "Connection failed";
+        console.error(`[NETWORK] ALL DATA SOURCES FAILED: ${errorMsg}.`);
+        setApiError(errorMsg);
+      } finally {
+        setIsLoading(false);
+        console.log(`[NETWORK] Fetch sequence completed for ${activeStation.city}`);
       }
     };
 
     loadLiveTrains();
-    const intervalId = setInterval(loadLiveTrains, 60000); // Update every minute
+    const intervalId = setInterval(loadLiveTrains, 60000);
     return () => clearInterval(intervalId);
-  }, [activeStation.code]);
+  }, [activeStation.city, activeStation.code]);
 
   // Theme Toggle Effect
   React.useEffect(() => {
@@ -124,53 +230,111 @@ const App: React.FC = () => {
 
   const toggleTheme = () => setIsDark(!isDark);
 
-  const handleLogin = (e: React.FormEvent) => {
+  const [isRegistering, setIsRegistering] = React.useState(false);
+  const [registerName, setRegisterName]   = React.useState('');
+
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoggingIn(true);
     setLoginError('');
 
-    setTimeout(() => {
-      // Find user by email (User ID) AND password
-      const foundUser = MOCK_USERS.find(u => u.email === loginEmail && u.password === loginPassword);
-
-      if (foundUser) {
-        setUser(foundUser);
-        setCurrentView('dashboard');
+    try {
+      const loggedInUser = await login(loginEmail, loginPassword);
+      if (loggedInUser) {
+        setUser(loggedInUser);
+        if (loggedInUser.role === 'STATION_AUTHORITY') {
+          setCurrentView('authority');
+        } else {
+          setCurrentView('dashboard');
+        }
       } else {
         setLoginError('Invalid User ID or Password');
       }
+    } catch (err) {
+      setLoginError(err instanceof Error ? `Connection Error: ${err.message}` : 'Server connection failed');
+    } finally {
       setIsLoggingIn(false);
-    }, 800);
+    }
+  };
+
+  const handleRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsLoggingIn(true);
+    setLoginError('');
+
+    try {
+      const newUser = await register(registerName, loginEmail, loginPassword);
+      if (newUser) {
+        setUser(newUser);
+        if (newUser.role === 'STATION_AUTHORITY') {
+          setCurrentView('authority');
+        } else {
+          setCurrentView('dashboard');
+        }
+      } else {
+        setLoginError('Registration failed. Try again.');
+      }
+    } catch (err) {
+      setLoginError('Server connection failed during registration');
+    } finally {
+      setIsLoggingIn(false);
+    }
   };
 
   const handleLogout = () => {
+    logout();
     setUser(GUEST_USER);
     setCurrentView('home');
     setLoginEmail('');
     setLoginPassword('');
+    setRegisterName('');
+    setIsRegistering(false);
   };
 
   const renderLoginView = () => (
     <div className="flex items-center justify-center py-10 sm:py-20 px-4 animate-in fade-in zoom-in-95 duration-700">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-lg shadow-xl overflow-hidden p-6 sm:p-10 border border-gray-200 dark:border-slate-800">
+      <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-[2.5rem] shadow-2xl overflow-hidden p-8 sm:p-12 border border-gray-100 dark:border-slate-800 transition-all duration-500">
         <div className="flex flex-col items-center mb-8">
-          <div className="bg-blue-900 p-4 rounded-full text-white mb-4 shadow-lg">
+          <div className="bg-blue-600 p-4 rounded-3xl text-white mb-6 shadow-xl shadow-blue-600/20">
             <ShieldCheck size={32} />
           </div>
-          <h2 className="text-2xl font-bold text-gray-900 dark:text-white tracking-tight">{t('common.official_staff_access')}</h2>
-          <p className="text-gray-500 dark:text-gray-400 text-xs mt-2 text-center font-medium max-w-xs">{t('common.restricted_access')}</p>
+          <h2 className="text-3xl font-black text-gray-900 dark:text-white tracking-tight text-center">
+            {isRegistering ? 'Create Account' : t('common.login')}
+          </h2>
+          <p className="text-gray-500 dark:text-gray-400 text-xs mt-3 text-center font-medium max-w-xs px-4">
+            {isRegistering ? 'Join the next generation of rail travel intelligence' : t('common.restricted_access')}
+          </p>
         </div>
 
-        <form onSubmit={handleLogin} className="space-y-5">
+        <form onSubmit={isRegistering ? handleRegister : handleLogin} className="space-y-6">
+          {isRegistering && (
+            <div>
+              <label className="block text-[10px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-widest mb-2 ml-1">Full Name</label>
+              <div className="relative group">
+                <UserIcon className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-blue-600 transition-colors" size={18} />
+                <input
+                  type="text"
+                  required
+                  placeholder="Enter your name"
+                  className="w-full pl-12 pr-4 py-4 bg-gray-50 dark:bg-slate-950 border border-gray-200 dark:border-slate-800 rounded-2xl focus:ring-4 focus:ring-blue-600/5 focus:border-blue-600 transition-all text-sm text-gray-900 dark:text-white font-bold placeholder-gray-400"
+                  value={registerName}
+                  onChange={(e) => setRegisterName(e.target.value)}
+                />
+              </div>
+            </div>
+          )}
+
           <div>
-            <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wide mb-2">{t('common.government_id')}</label>
+            <label className="block text-[10px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-widest mb-2 ml-1">
+              {isRegistering ? 'Email Address' : t('common.government_id')}
+            </label>
             <div className="relative group">
-              <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-blue-700 transition-colors" size={18} />
+              <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-blue-600 transition-colors" size={18} />
               <input
                 type="text"
                 required
-                placeholder="Enter ID"
-                className="w-full pl-12 pr-4 py-3 bg-gray-50 dark:bg-slate-950 border border-gray-300 dark:border-slate-800 rounded focus:ring-2 focus:ring-blue-800/10 focus:border-blue-700 transition-all text-sm text-gray-900 dark:text-white font-medium placeholder-gray-400"
+                placeholder={isRegistering ? "email@example.com" : "Enter ID"}
+                className="w-full pl-12 pr-4 py-4 bg-gray-50 dark:bg-slate-950 border border-gray-200 dark:border-slate-800 rounded-2xl focus:ring-4 focus:ring-blue-600/5 focus:border-blue-600 transition-all text-sm text-gray-900 dark:text-white font-bold placeholder-gray-400"
                 value={loginEmail}
                 onChange={(e) => setLoginEmail(e.target.value)}
               />
@@ -178,34 +342,54 @@ const App: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wide mb-2">{t('common.secure_pin')}</label>
+            <label className="block text-[10px] font-black text-gray-400 dark:text-slate-500 uppercase tracking-widest mb-2 ml-1">
+              {isRegistering ? 'Secure Password' : t('common.secure_pin')}
+            </label>
             <div className="relative group">
-              <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-blue-700 transition-colors" size={18} />
+              <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-blue-600 transition-colors" size={18} />
               <input
                 type="password"
                 required
-                placeholder="••••"
-                className="w-full pl-12 pr-4 py-3 bg-gray-50 dark:bg-slate-950 border border-gray-300 dark:border-slate-800 rounded focus:ring-2 focus:ring-blue-800/10 focus:border-blue-700 transition-all text-sm text-gray-900 dark:text-white font-medium placeholder-gray-400"
+                placeholder="••••••••"
+                className="w-full pl-12 pr-4 py-4 bg-gray-50 dark:bg-slate-950 border border-gray-200 dark:border-slate-800 rounded-2xl focus:ring-4 focus:ring-blue-600/5 focus:border-blue-600 transition-all text-sm text-gray-900 dark:text-white font-bold placeholder-gray-400"
                 value={loginPassword}
                 onChange={(e) => setLoginPassword(e.target.value)}
               />
             </div>
           </div>
 
-          {loginError && <p className="text-xs text-red-600 font-bold text-center bg-red-50 py-2 rounded border border-red-100">{loginError}</p>}
+          {loginError && <p className="text-xs text-rose-500 font-bold text-center bg-rose-500/10 py-3 rounded-xl border border-rose-500/20 mb-4 animate-in shake duration-500">{loginError}</p>}
 
           <button
             type="submit"
             disabled={isLoggingIn}
-            className="w-full bg-blue-800 hover:bg-blue-900 text-white font-bold py-3.5 rounded shadow-lg shadow-blue-900/10 transition-all active:scale-[0.98] disabled:opacity-70 flex items-center justify-center gap-2 text-sm uppercase tracking-wider"
+            className="w-full bg-blue-600 hover:bg-blue-500 text-white font-black py-4 rounded-2xl shadow-xl shadow-blue-600/20 transition-all active:scale-[0.98] disabled:opacity-70 flex items-center justify-center gap-2 text-xs uppercase tracking-widest"
           >
-            {isLoggingIn ? t('common.verifying') : t('common.login')}
+            {isLoggingIn ? t('common.verifying') : (isRegistering ? 'Create Account' : t('common.login'))}
             {!isLoggingIn && <ArrowRight size={16} />}
           </button>
+
+          <div className="flex flex-col gap-4 mt-6">
+            <button
+              type="button"
+              onClick={() => { setIsRegistering(!isRegistering); setLoginError(''); }}
+              className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline transition-all"
+            >
+              {isRegistering ? 'Already have an account? Sign In' : 'New Passenger? Create an Account'}
+            </button>
+
+            {!isRegistering && (
+              <div className="p-4 bg-gray-50 dark:bg-slate-950/50 rounded-2xl border border-gray-100 dark:border-slate-800/50">
+                <p className="text-[10px] text-gray-400 dark:text-slate-500 font-black uppercase tracking-widest mb-1">Sign In Tips</p>
+                <p className="text-[10px] text-gray-500 dark:text-slate-400 font-medium">Use your registered email and password. Official accounts are pre-provisioned by the administration.</p>
+              </div>
+            )}
+          </div>
         </form>
 
-        <div className="mt-8 pt-6 border-t border-gray-100 dark:border-slate-800 text-center">
-          <p className="text-[10px] text-gray-400 font-semibold uppercase tracking-widest">
+        <div className="mt-12 pt-8 border-t border-gray-100 dark:border-slate-800/50 text-center">
+          <p className="text-[10px] text-gray-400 font-black uppercase tracking-widest flex items-center justify-center gap-2">
+            <ShieldCheck size={12} className="text-emerald-500" />
             {t('common.protected_by')}
           </p>
         </div>
@@ -215,12 +399,34 @@ const App: React.FC = () => {
 
   const renderView = () => {
     switch (currentView) {
-      case 'dashboard': return <Dashboard activeStation={activeStation} trains={trains} onNavigate={() => setCurrentView('navigation')} />;
-      case 'locator': return <Locator activeStation={activeStation} />;
+      case 'dashboard': return <Dashboard activeStation={activeStation} trains={trains} onNavigate={() => setCurrentView('map')} />;
+      case 'locator': return (
+          <Locator 
+            activeStation={activeStation} 
+            onSelectFacility={(f) => {
+              if (f.coordinates) {
+                setMapTarget({ lat: f.coordinates.lat, lng: f.coordinates.lng, name: f.name });
+                setCurrentView('map');
+              }
+            }} 
+          />
+        );
       case 'navigation': return <Assistant activeStation={activeStation} />;
-      case 'schedule': return <Schedule activeStation={activeStation} trains={trains} />;
-      case 'map': return <StationMap station={activeStation} />;
+      case 'schedule': return <Schedule activeStation={activeStation} trains={trains} isLiveData={isLiveData} isLoading={isLoading} />;
+      case 'map': return (
+          <StationMap 
+            station={activeStation} 
+            mapTarget={mapTarget} 
+            onClearTarget={() => setMapTarget(null)} 
+            onSetTarget={(f) => {
+              if (f.coordinates) {
+                setMapTarget({ lat: f.coordinates.lat, lng: f.coordinates.lng, name: f.name });
+              }
+            }}
+          />
+        );
       case 'admin': return <AdminPanel stations={stations} setStations={setStations} trains={trains} setTrains={setTrains} />;
+      case 'authority': return <AuthorityPanel user={user} stations={stations} setStations={setStations} trains={trains} />;
       case 'login': return renderLoginView();
       default: return <Dashboard activeStation={activeStation} trains={trains} onNavigate={() => setCurrentView('navigation')} />;
     }

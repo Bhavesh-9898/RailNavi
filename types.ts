@@ -1,5 +1,5 @@
 
-export type UserRole = 'PASSENGER' | 'ADMIN';
+export type UserRole = 'PASSENGER' | 'ADMIN' | 'STATION_AUTHORITY';
 
 export interface User {
   id: string;
@@ -7,6 +7,7 @@ export interface User {
   role: UserRole;
   email: string;
   password?: string;
+  stationId?: string;
 }
 
 export enum ServiceType {
@@ -18,6 +19,11 @@ export enum ServiceType {
   CLOAKROOM = 'Cloakroom',
   WAITING = 'Waiting Area',
   SHOP = 'Shops & Kiosks',
+  INFORMATION = 'Information Desk',
+  ESCALATOR = 'Escalator',
+  LIFT = 'Elevator/Lift',
+  PARKING = 'Parking Area',
+  SECURITY = 'Security/Police',
   OTHER = 'Other Services'
 }
 
@@ -27,10 +33,19 @@ export interface Facility {
   type: ServiceType;
   platform: number;
   locationDetails: string;
+  coordinates?: {
+    lat: number;
+    lng: number;
+  };
 }
 
 export interface Platform {
   number: number;
+  name?: string;
+  coordinates?: {
+    lat: number;
+    lng: number;
+  };
   facilities: Facility[];
 }
 
@@ -57,4 +72,5 @@ export interface Train {
   platform: number;
   status: 'ON_TIME' | 'DELAYED' | 'CANCELLED';
   delayInMinutes?: number;
+  stationCode?: string;
 }

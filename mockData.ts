@@ -2,8 +2,9 @@
 import { Station, Train, User, ServiceType } from './types';
 
 export const MOCK_USERS: User[] = [
-  { id: '1', name: 'Admin User', role: 'ADMIN', email: 'Admin@1', password: '1234' },
-  { id: '2', name: 'John Doe', role: 'PASSENGER', email: 'john@gmail.com' },
+  { id: '1', name: 'Admin User', role: 'ADMIN', email: 'admin@railnavi.com', password: 'admin123' },
+  { id: '2', name: 'John Doe', role: 'PASSENGER', email: 'passenger@railnavi.com', password: 'pass123' },
+  { id: '3', name: 'Pune Authority', role: 'STATION_AUTHORITY', email: 'pune@railnavi.com', password: 'pune123', stationId: 's1' },
 ];
 
 export const MOCK_STATIONS: Station[] = [
@@ -223,18 +224,148 @@ export const MOCK_STATIONS: Station[] = [
     ],
     entryPoints: ['Main Gate'],
     exitPoints: ['Main Gate']
+  },
+  {
+    id: 's11',
+    name: 'New Delhi Railway Station',
+    code: 'NDLS',
+    city: 'Delhi',
+    coordinates: { lat: 28.6415, lng: 77.2197 },
+    platforms: Array.from({ length: 16 }, (_, i) => ({
+      number: i + 1,
+      facilities: [
+        { id: `nd${i}f1`, name: 'IRCTC Food Plaza', type: ServiceType.FOOD, platform: i + 1, locationDetails: 'Main Entrance' }
+      ]
+    })),
+    entryPoints: ['Ajmeri Gate Side', 'Paharganj Side'],
+    exitPoints: ['Ajmeri Gate', 'Paharganj']
+  },
+  {
+    id: 's12',
+    name: 'Howrah Junction',
+    code: 'HWH',
+    city: 'Kolkata',
+    coordinates: { lat: 22.5837, lng: 88.3415 },
+    platforms: Array.from({ length: 23 }, (_, i) => ({
+      number: i + 1,
+      facilities: [{ id: `hw${i}f1`, name: 'Food Plaza', type: ServiceType.FOOD, platform: i + 1, locationDetails: 'Center' }]
+    })),
+    entryPoints: ['Main Entrance'],
+    exitPoints: ['Main Exit']
+  },
+  {
+    id: 's13',
+    name: 'Chennai Central',
+    code: 'MAS',
+    city: 'Chennai',
+    coordinates: { lat: 13.0827, lng: 80.2707 },
+    platforms: Array.from({ length: 11 }, (_, i) => ({
+      number: i + 1,
+      facilities: [{ id: `mas${i}f1`, name: 'Medical Center', type: ServiceType.MEDICAL, platform: i + 1, locationDetails: 'Platform Start' }]
+    })),
+    entryPoints: ['Main Gate'],
+    exitPoints: ['Main Gate']
+  },
+  {
+    id: 's14',
+    name: 'Jaipur Junction',
+    code: 'JP',
+    city: 'Jaipur',
+    coordinates: { lat: 26.9197, lng: 75.7878 },
+    platforms: Array.from({ length: 7 }, (_, i) => ({
+      number: i + 1,
+      facilities: [{ id: `jp${i}f1`, name: 'Pink City Cafe', type: ServiceType.FOOD, platform: i + 1, locationDetails: 'Mid' }]
+    })),
+    entryPoints: ['Gate 1', 'Gate 2'],
+    exitPoints: ['Gate 1', 'Gate 2']
+  },
+  {
+    id: 's15',
+    name: 'Ahmedabad Junction',
+    code: 'ADI',
+    city: 'Ahmedabad',
+    coordinates: { lat: 23.0269, lng: 72.5950 },
+    platforms: Array.from({ length: 12 }, (_, i) => ({
+      number: i + 1,
+      facilities: [{ id: `adi${i}f1`, name: 'Amul Outlet', type: ServiceType.FOOD, platform: i + 1, locationDetails: 'Center' }]
+    })),
+    entryPoints: ['Kalupur Side', 'Saraspur Side'],
+    exitPoints: ['Kalupur', 'Saraspur']
+  },
+  {
+    id: 's16',
+    name: 'KSR Bengaluru',
+    code: 'SBC',
+    city: 'Bengaluru',
+    coordinates: { lat: 12.9781, lng: 77.5694 },
+    platforms: Array.from({ length: 10 }, (_, i) => ({
+      number: i + 1,
+      facilities: [{ id: `sbc${i}f1`, name: 'Nandini Milk Stall', type: ServiceType.FOOD, platform: i + 1, locationDetails: 'Center' }]
+    })),
+    entryPoints: ['City Station Side', 'Okalipuram Side'],
+    exitPoints: ['City Side', 'Okalipuram Side']
   }
 ];
 
+const generateMockTrains = (stationCode: string, count = 6): Train[] => {
+  const trains: Train[] = [];
+
+  for (let i = 0; i < count; i++) {
+    const trainNum = 12000 + Math.floor(Math.random() * 1000);
+    const isDelayed = Math.random() > 0.7;
+
+    trains.push({
+      id: `mock-${stationCode}-${trainNum}-${i}`,
+      number: `${trainNum}`,
+      name: `Express ${i + 1}`,
+      arrivalTime: `${8 + i}:${Math.floor(Math.random() * 60).toString().padStart(2, "0")} AM`,
+      departureTime: `${8 + i}:${Math.floor(Math.random() * 60).toString().padStart(2, "0")} AM`,
+      platform: Math.ceil(Math.random() * 6),
+      status: isDelayed ? 'DELAYED' : 'ON_TIME',
+      delayInMinutes: isDelayed ? 10 : 0
+    });
+  }
+
+  return trains;
+};
+
+export const MOCK_TRAINS_BY_CITY: Record<string, Train[]> = {
+  "Pune": [
+    { id: 'p1', number: '12123', name: 'DECCAN QUEEN', arrivalTime: '07:15 AM', departureTime: '07:35 AM', platform: (12123 % 10) + 1, status: 'ON_TIME' },
+    { id: 'p2', number: '11008', name: 'DECCAN EXPRESS', arrivalTime: '03:15 PM', departureTime: '03:30 PM', platform: (11008 % 10) + 1, status: 'ON_TIME' },
+    { id: 'p3', number: '12157', name: 'HUTATMA EXPRESS', arrivalTime: '06:00 PM', departureTime: '06:10 PM', platform: (12157 % 10) + 1, status: 'ON_TIME' }
+  ],
+  "Mumbai": [
+    { id: 'm1', number: '12102', name: 'JNANESWARI EXP', arrivalTime: '10:15 AM', departureTime: '10:30 AM', platform: (12102 % 10) + 1, status: 'DELAYED', delayInMinutes: 20 },
+    { id: 'm2', number: '12002', name: 'SHATABDI EXPRESS', arrivalTime: '06:00 AM', departureTime: '06:15 AM', platform: (12002 % 10) + 1, status: 'ON_TIME' },
+    { id: 'm3', number: '12951', name: 'NDLS TEJAS RAJ', arrivalTime: '05:00 PM', departureTime: '05:15 PM', platform: (12951 % 10) + 1, status: 'ON_TIME' }
+  ],
+  "Delhi": [
+    { id: 'd1', number: '12951', name: 'NDLS TEJAS RAJ', arrivalTime: '08:32 AM', departureTime: '08:45 AM', platform: (12951 % 10) + 1, status: 'ON_TIME' },
+    { id: 'd2', number: '12002', name: 'SHATABDI EXPRESS', arrivalTime: '08:00 AM', departureTime: '08:15 AM', platform: (12002 % 10) + 1, status: 'ON_TIME' },
+    { id: 'd3', number: '12301', name: 'HOWRAH RAJDHANI', arrivalTime: '09:55 AM', departureTime: '10:10 AM', platform: (12301 % 10) + 1, status: 'ON_TIME' }
+  ],
+  "Nagpur": [
+    { id: 'n1', number: '12160', name: 'JABALPUR EXP', arrivalTime: '09:15 PM', departureTime: '09:30 PM', platform: (12160 % 10) + 1, status: 'ON_TIME' },
+    { id: 'n2', number: '12655', name: 'NAVJEEVAN EXP', arrivalTime: '07:20 AM', departureTime: '07:35 AM', platform: (12655 % 10) + 1, status: 'ON_TIME' },
+    { id: 'n3', number: '12106', name: 'VIDARBHA EXP', arrivalTime: '04:30 PM', departureTime: '04:45 PM', platform: (12106 % 10) + 1, status: 'ON_TIME' }
+  ],
+  "Nashik": generateMockTrains("NK"),
+  "Kalyan": generateMockTrains("KYN"),
+  "Jalgaon": generateMockTrains("JL"),
+  "Solapur": generateMockTrains("SUR"),
+  "Bhusaval": generateMockTrains("BSL"),
+  "Manmad": generateMockTrains("MMR"),
+  "Akola": generateMockTrains("AK"),
+  "Kolkata": generateMockTrains("HWH"),
+  "Chennai": generateMockTrains("MAS"),
+  "Jaipur": generateMockTrains("JP"),
+  "Ahmedabad": generateMockTrains("ADI"),
+  "Bengaluru": generateMockTrains("SBC")
+};
+
+// Default generic fallback
 export const MOCK_TRAINS: Train[] = [
-  { id: 't1', number: '12123', name: 'Deccan Queen', arrivalTime: '07:15 AM', departureTime: '07:35 AM', platform: 1, status: 'ON_TIME' },
-  { id: 't2', number: '12127', name: 'Intercity Express', arrivalTime: '08:15 AM', departureTime: '08:20 AM', platform: 2, status: 'DELAYED', delayInMinutes: 15 },
-  { id: 't3', number: '11008', name: 'Deccan Express', arrivalTime: '03:15 PM', departureTime: '03:30 PM', platform: 3, status: 'ON_TIME' },
-  { id: 't4', number: '22221', name: 'Rajdhani Express', arrivalTime: '04:00 PM', departureTime: '04:05 PM', platform: 1, status: 'ON_TIME' },
-  { id: 't5', number: '11301', name: 'Udyan Express', arrivalTime: '11:45 AM', departureTime: '12:00 PM', platform: 4, status: 'DELAYED', delayInMinutes: 45 },
-  { id: 't6', number: '12157', name: 'Hutatma Express', arrivalTime: '06:00 PM', departureTime: '06:10 PM', platform: 5, status: 'ON_TIME' },
-  { id: 't7', number: '11019', name: 'Konark Express', arrivalTime: '10:30 PM', departureTime: '10:45 PM', platform: 2, status: 'ON_TIME' },
-  { id: 't8', number: '12779', name: 'Goa Express', arrivalTime: '04:30 AM', departureTime: '04:45 AM', platform: 3, status: 'DELAYED', delayInMinutes: 120 },
-  { id: 't9', number: '22685', name: 'Duronto Express', arrivalTime: '09:00 AM', departureTime: '09:10 AM', platform: 1, status: 'ON_TIME' },
-  { id: 't10', number: '11077', name: 'Jhelum Express', arrivalTime: '05:20 PM', departureTime: '05:40 PM', platform: 4, status: 'ON_TIME' }
+  ...MOCK_TRAINS_BY_CITY["Pune"],
+  ...MOCK_TRAINS_BY_CITY["Mumbai"]
 ];

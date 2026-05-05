@@ -75,10 +75,11 @@
 
 To access the **Staff Dashboard**, use the following default credentials in the development environment:
 
-| Role | Email / User ID | Password | Access Level |
+| Role | User ID (Email) | Password | Access Level |
 | :--- | :--- | :--- | :--- |
-| **Admin** | `Admin@1` | `1234` | Full Access (Dashboard, Map, Schedule, Station Edits) |
-| **Guest** | N/A | N/A | Public Features Only |
+| **Admin** | `admin@railnavi.com` | `admin123` | Full Access (Dashboard, Map, Schedule, Station Edits) |
+| **Authority** | `authority@railnavi.com` | `auth123` | Operational Access (Schedule & Map Management) |
+| **Passenger** | `passenger@railnavi.com` | `pass123` | General Access (Navigation, Schedules, Station Info) |
 
 > **Note**: For security, the login placeholders in the UI are hidden. Please use the credentials above.
 
@@ -98,6 +99,10 @@ railnavi/
 ├── public/               # Static assets
 └── package.json          # Project dependencies and scripts
 ```
+
+## 🧹 Code Quality
+
+The codebase has undergone a comprehensive maintenance audit to ensure maximum performance and maintainability. All unused files, dead code, and unutilized exports have been meticulously removed to keep the project clean and optimized.
 
 ## 🤝 Contributing
 

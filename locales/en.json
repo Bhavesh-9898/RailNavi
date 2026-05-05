@@ -8,7 +8,7 @@
         "station_map": "Station Map",
         "ai_assistant": "AI Assistant",
         "admin_panel": "Admin Panel",
-        "official_login": "Staff Login",
+        "official_login": "Login",
         "logout": "Logout",
         "view_network": "View Network",
         "explore_system": "Explore System",
@@ -16,7 +16,7 @@
         "search": "Search",
         "search_placeholder": "Search trains or facilities...",
         "loading": "Loading...",
-        "login": "Secure Login",
+        "login": "Login",
         "verifying": "Verifying Credentials...",
         "error_login": "Authentication failed. Check access keys.",
         "official_staff_access": "Staff Access",
@@ -165,7 +165,8 @@
         "estimated": "Estimated",
         "provision_amenity": "Provision Amenity",
         "map_new_units": "Map new commercial units, medical facilities, or terminal exits to the spatial database.",
-        "launch_provisioning": "Launch Provisioning Form"
+        "launch_provisioning": "Launch Provisioning Form",
+        "generate_system_report": "Generate System Report"
     },
     "services": {
         "FOOD": "Food Court",

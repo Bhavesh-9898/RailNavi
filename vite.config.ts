@@ -6,8 +6,17 @@ export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, '.', '');
     return {
       server: {
-        port: 3000,
+        port: 5173,
         host: '0.0.0.0',
+        proxy: {
+          // All /api/nvidia/* calls are forwarded server-side → no CORS
+          '/api/nvidia': {
+            target: 'https://integrate.api.nvidia.com',
+            changeOrigin: true,
+            rewrite: (path) => path.replace(/^\/api\/nvidia/, '/v1'),
+            secure: true,
+          },
+        },
       },
       plugins: [react()],
       define: {

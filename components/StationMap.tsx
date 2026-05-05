@@ -1,5 +1,6 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
+import LeafletMap from './LeafletMap';
 import { useTranslation } from 'react-i18next';
 import { Station, ServiceType } from '../types';
 import {
@@ -22,7 +23,13 @@ import {
   Luggage,
   TrendingUp,
   AlertCircle,
-  Cloud
+  Cloud,
+  ShoppingBag,
+  Car,
+  Shield,
+  ArrowUpCircle,
+  HelpCircle,
+  MoreHorizontal
 } from 'lucide-react';
 import { fetchWeather } from '../services/weatherService';
 
@@ -35,6 +42,13 @@ const serviceIcons: Record<string, React.ElementType> = {
   [ServiceType.ATM]: CreditCard,
   [ServiceType.CLOAKROOM]: Luggage,
   [ServiceType.WAITING]: Armchair,
+  [ServiceType.SHOP]: ShoppingBag,
+  [ServiceType.INFORMATION]: Info,
+  [ServiceType.ESCALATOR]: TrendingUp,
+  [ServiceType.LIFT]: ArrowUpCircle,
+  [ServiceType.PARKING]: Car,
+  [ServiceType.SECURITY]: Shield,
+  [ServiceType.OTHER]: MoreHorizontal,
 };
 
 // Facility status configuration
@@ -47,6 +61,9 @@ const statusConfig: Record<FacilityStatus, { label: string; color: string; bgCol
 
 interface StationMapProps {
   station: Station;
+  mapTarget?: { lat: number, lng: number, name: string } | null;
+  onClearTarget?: () => void;
+  onSetTarget?: (facility: any) => void;
 }
 
 interface PlatformMetrics {
@@ -56,11 +73,17 @@ interface PlatformMetrics {
   maintenanceCount: number;
 }
 
-const StationMap: React.FC<StationMapProps> = ({ station }) => {
+const StationMap: React.FC<StationMapProps> = ({ station, mapTarget, onClearTarget, onSetTarget }) => {
   const { t } = useTranslation();
-  const [selectedPlatform, setSelectedPlatform] = useState<number>(1);
-  const [isMapExpanded, setIsMapExpanded] = useState(false);
+  const [selectedPlatform, setSelectedPlatform] = useState<number>(station.platforms[0]?.number || 1);
   const [weather, setWeather] = useState<any>(null);
+
+  // Sync selectedPlatform if station changes and current selection is invalid
+  useEffect(() => {
+    if (station.platforms.length > 0 && !station.platforms.find(p => p.number === selectedPlatform)) {
+      setSelectedPlatform(station.platforms[0].number);
+    }
+  }, [station, selectedPlatform]);
 
   // Real-time status state mapping facility IDs to their current status
   const [facilityStatuses, setFacilityStatuses] = useState<Record<string, FacilityStatus>>({});
@@ -69,9 +92,17 @@ const StationMap: React.FC<StationMapProps> = ({ station }) => {
     return station.platforms.find(p => p.number === selectedPlatform) || station.platforms[0] || { number: 1, facilities: [] };
   }, [station, selectedPlatform]);
 
+  const sortedPlatforms = useMemo(() => {
+    return [...(station.platforms || [])].sort((a, b) => {
+      const nameA = a.name || `Platform ${a.number}`;
+      const nameB = b.name || `Platform ${b.number}`;
+      return nameA.localeCompare(nameB, undefined, { numeric: true, sensitivity: 'base' });
+    });
+  }, [station.platforms]);
+
   const platformNumbers = useMemo(() => {
-    return station.platforms.map(p => p.number).sort((a, b) => a - b);
-  }, [station]);
+    return sortedPlatforms.map(p => p.number);
+  }, [sortedPlatforms]);
 
   // Derive platform-level metrics from current facility statuses
   const platformMetrics = useMemo(() => {
@@ -97,11 +128,11 @@ const StationMap: React.FC<StationMapProps> = ({ station }) => {
 
   // Initial state setup and live simulation effect
   useEffect(() => {
-    // Initial assignment
+    // Initial assignment — all facilities start as OPEN or BUSY (no fake incidents)
     const initialStatuses: Record<string, FacilityStatus> = {};
     station.platforms.flatMap(p => p.facilities).forEach(f => {
       const hash = f.id.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
-      initialStatuses[f.id] = hash % 7 === 0 ? 'MAINTENANCE' : (hash % 3 === 0 ? 'BUSY' : 'OPEN');
+      initialStatuses[f.id] = hash % 3 === 0 ? 'BUSY' : 'OPEN';
     });
     setFacilityStatuses(initialStatuses);
 
@@ -117,10 +148,9 @@ const StationMap: React.FC<StationMapProps> = ({ station }) => {
           const randomId = ids[Math.floor(Math.random() * ids.length)];
           const current = next[randomId];
 
-          // Weighted transition: Open -> Busy (common), Busy -> Open (common), Maintenance -> Open (rare)
-          const rand = Math.random();
-          if (current === 'OPEN') next[randomId] = rand > 0.8 ? 'MAINTENANCE' : 'BUSY';
-          else if (current === 'BUSY') next[randomId] = rand > 0.9 ? 'MAINTENANCE' : 'OPEN';
+          // Toggle between OPEN and BUSY only — no random maintenance incidents
+          if (current === 'OPEN') next[randomId] = 'BUSY';
+          else if (current === 'BUSY') next[randomId] = 'OPEN';
           else if (current === 'MAINTENANCE') next[randomId] = 'OPEN';
         }
         return next;
@@ -217,7 +247,7 @@ const StationMap: React.FC<StationMapProps> = ({ station }) => {
 
               <div className="relative z-10 w-full h-full flex flex-col items-center gap-3 overflow-y-auto custom-scrollbar pr-2">
                 {platformNumbers.map((num) => {
-                  const metrics = platformMetrics[num];
+                  const metrics = platformMetrics[num] || { hasAlert: false, trafficLevel: 'LOW', busyCount: 0, maintenanceCount: 0 };
                   const isSelected = selectedPlatform === num;
 
                   return (
@@ -230,7 +260,7 @@ const StationMap: React.FC<StationMapProps> = ({ station }) => {
                         }`}
                     >
                       <div className="flex items-center gap-4">
-                        <span className="text-xs font-black uppercase tracking-[0.2em]">{t('schedule.pf')} {num}</span>
+                        <span className="text-xs font-black uppercase tracking-[0.2em]">{station.platforms.find(p => p.number === num)?.name || `${t('schedule.pf')} ${num}`}</span>
                         {/* Traffic Indicator */}
                         {metrics.trafficLevel !== 'LOW' && (
                           <div className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[9px] font-black uppercase tracking-tighter ${metrics.trafficLevel === 'HIGH'
@@ -278,37 +308,17 @@ const StationMap: React.FC<StationMapProps> = ({ station }) => {
             </div>
           </div>
 
-          {/* Satellite Map Component */}
-          <div className={`bg-white/80 dark:bg-slate-900/80 backdrop-blur-md rounded-[2.5rem] border border-gray-200 dark:border-slate-800 shadow-2xl overflow-hidden transition-all duration-500 relative group ${isMapExpanded ? 'h-[600px]' : 'h-[350px]'}`}>
-            <div className="absolute top-6 left-6 z-10 flex items-center gap-3">
-              <div className="bg-white/90 dark:bg-slate-950/80 backdrop-blur-md p-4 rounded-2xl border border-gray-200 dark:border-slate-800 shadow-2xl">
-                <p className="text-[10px] font-bold text-gray-500 dark:text-slate-500 uppercase tracking-widest mb-1">{t('station_map.live_feed')}</p>
-                <p className="text-xs font-black text-gray-900 dark:text-white font-mono tracking-tight">{t('station_map.coordinates').replace('LAT', 'LAT').replace('LNG', 'LNG')}: {station.coordinates.lat.toFixed(4)} {station.coordinates.lng.toFixed(4)}</p>
+          {/* Leaflet Map Component */}
+          <LeafletMap station={station} mapTarget={mapTarget} />
+          {mapTarget && (
+            <div className="bg-blue-600 text-white px-6 py-3 rounded-2xl flex items-center justify-between shadow-xl animate-in slide-in-from-bottom-4 duration-500">
+              <div className="flex items-center gap-3">
+                <Navigation size={18} className="animate-pulse" />
+                <p className="text-xs font-bold uppercase tracking-widest">Navigating to {mapTarget.name}</p>
               </div>
+              <button onClick={onClearTarget} className="text-[10px] font-black bg-white/20 hover:bg-white/30 px-3 py-1 rounded-lg transition-all uppercase">Cancel</button>
             </div>
-
-            <iframe
-              title="Station Location"
-              width="100%"
-              height="100%"
-              style={{ border: 0, filter: 'invert(90%) hue-rotate(180deg) brightness(0.8) contrast(1.2)' }}
-              loading="lazy"
-              allowFullScreen
-              src={`https://www.google.com/maps?q=${station.coordinates.lat},${station.coordinates.lng}&hl=en;z=17&output=embed`}
-            ></iframe>
-
-            <div className="absolute bottom-6 right-6 z-10 flex gap-3">
-              <button
-                onClick={() => setIsMapExpanded(!isMapExpanded)}
-                className="bg-white/90 dark:bg-slate-950/80 backdrop-blur-md text-gray-700 dark:text-white p-4 rounded-2xl border border-gray-200 dark:border-slate-800 hover:bg-gray-100 dark:hover:bg-slate-800 transition-all"
-              >
-                <Layers size={20} />
-              </button>
-              <button className="bg-blue-600 text-white px-8 py-4 rounded-2xl font-black text-sm shadow-2xl flex items-center gap-3 hover:bg-blue-500 transition-all hover:scale-105 active:scale-95">
-                <Navigation size={20} /> {t('station_map.launch_real_world')}
-              </button>
-            </div>
-          </div>
+          )}
         </div>
 
         {/* Dynamic Detail Panel */}
@@ -330,16 +340,16 @@ const StationMap: React.FC<StationMapProps> = ({ station }) => {
             <div className="space-y-6 overflow-y-auto pr-2 custom-scrollbar flex-1">
               {/* Platform Quick Summary */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-2">
-                <div className={`p-4 rounded-2xl border transition-colors ${platformMetrics[selectedPlatform].hasAlert ? 'bg-rose-500/5 border-rose-500/20' : 'bg-gray-50 dark:bg-slate-950 border-gray-200 dark:border-slate-800'}`}>
+                <div className={`p-4 rounded-2xl border transition-colors ${platformMetrics[selectedPlatform]?.hasAlert ? 'bg-rose-500/5 border-rose-500/20' : 'bg-gray-50 dark:bg-slate-950 border-gray-200 dark:border-slate-800'}`}>
                   <p className="text-[9px] font-black text-gray-500 dark:text-slate-500 uppercase tracking-widest mb-1">{t('station_map.safety_status')}</p>
-                  <p className={`text-xs font-bold ${platformMetrics[selectedPlatform].hasAlert ? 'text-rose-400' : 'text-emerald-500 dark:text-emerald-400'}`}>
-                    {platformMetrics[selectedPlatform].hasAlert ? t('station_map.active_incident') : t('station_map.clear')}
+                  <p className={`text-xs font-bold ${platformMetrics[selectedPlatform]?.hasAlert ? 'text-rose-400' : 'text-emerald-500 dark:text-emerald-400'}`}>
+                    {platformMetrics[selectedPlatform]?.hasAlert ? t('station_map.active_incident') : t('station_map.clear')}
                   </p>
                 </div>
                 <div className="p-4 bg-gray-50 dark:bg-slate-950 border border-gray-200 dark:border-slate-800 rounded-2xl">
                   <p className="text-[9px] font-black text-gray-500 dark:text-slate-500 uppercase tracking-widest mb-1">{t('station_map.density')}</p>
-                  <p className={`text-xs font-bold ${platformMetrics[selectedPlatform].trafficLevel === 'HIGH' ? 'text-amber-500 dark:text-amber-400' : 'text-gray-400 dark:text-slate-200'}`}>
-                    {platformMetrics[selectedPlatform].trafficLevel}
+                  <p className={`text-xs font-bold ${platformMetrics[selectedPlatform]?.trafficLevel === 'HIGH' ? 'text-amber-500 dark:text-amber-400' : 'text-gray-400 dark:text-slate-200'}`}>
+                    {platformMetrics[selectedPlatform]?.trafficLevel || 'LOW'}
                   </p>
                 </div>
               </div>
@@ -361,7 +371,15 @@ const StationMap: React.FC<StationMapProps> = ({ station }) => {
                       const config = statusConfig[status];
 
                       return (
-                        <div key={f.id} className="p-4 bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 rounded-2xl flex items-center justify-between group/item hover:border-blue-500/30 transition-all duration-300">
+                        <div 
+                          key={f.id} 
+                          onClick={() => {
+                            if (f.coordinates && onSetTarget) {
+                              onSetTarget(f);
+                            }
+                          }}
+                          className={`p-4 bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 rounded-2xl flex items-center justify-between group/item hover:border-blue-500/30 transition-all duration-300 ${f.coordinates ? 'cursor-pointer' : ''}`}
+                        >
                           <div className="flex items-center gap-4">
                             <div className="w-10 h-10 bg-gray-50 dark:bg-slate-950 rounded-xl flex items-center justify-center group-hover/item:text-blue-600 dark:group-hover/item:text-blue-400 transition-colors">
                               <FacilityIcon size={18} />
@@ -371,11 +389,19 @@ const StationMap: React.FC<StationMapProps> = ({ station }) => {
                               <p className="text-[10px] text-gray-500 dark:text-slate-500 font-medium">{t(`services.${f.type}`)}</p>
                             </div>
                           </div>
+                          
+                          <div className="flex items-center gap-3">
+                            {f.coordinates && (
+                              <div className="opacity-0 group-hover/item:opacity-100 transition-all transform translate-x-2 group-hover/item:translate-x-0">
+                                <Navigation size={14} className="text-blue-500" />
+                              </div>
+                            )}
 
-                          {/* Real-time Status Indicator with localized transitions */}
-                          <div className={`flex items-center gap-2 px-2.5 py-1 rounded-full border border-white/5 ${config.bgColor} ${config.color} text-[9px] font-bold uppercase tracking-wider transition-all duration-500 animate-in fade-in zoom-in-95`}>
-                            <span className={`w-1.5 h-1.5 rounded-full ${config.dotColor} ${status === 'OPEN' ? 'animate-pulse' : ''} transition-colors duration-500`} />
-                            {config.label}
+                            {/* Real-time Status Indicator with localized transitions */}
+                            <div className={`flex items-center gap-2 px-2.5 py-1 rounded-full border border-white/5 ${config.bgColor} ${config.color} text-[9px] font-bold uppercase tracking-wider transition-all duration-500 animate-in fade-in zoom-in-95`}>
+                              <span className={`w-1.5 h-1.5 rounded-full ${config.dotColor} ${status === 'OPEN' ? 'animate-pulse' : ''} transition-colors duration-500`} />
+                              {config.label}
+                            </div>
                           </div>
                         </div>
                       );

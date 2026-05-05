@@ -6,6 +6,8 @@ import { Station, Train } from '../types';
 import { Train as TrainIcon, Map, Users, Clock, AlertCircle, ArrowUpRight, Navigation2, Cloud, Droplets, Wind } from 'lucide-react';
 import { fetchWeather } from '../services/weatherService';
 
+import { generateStationReport } from '../services/reportService';
+
 interface DashboardProps {
   activeStation: Station;
   trains: Train[];
@@ -15,6 +17,10 @@ interface DashboardProps {
 const Dashboard: React.FC<DashboardProps> = ({ activeStation, trains, onNavigate }) => {
   const { t } = useTranslation();
   const [weather, setWeather] = React.useState<any>(null);
+
+  const handleGenerateReport = () => {
+    generateStationReport(activeStation, trains);
+  };
 
   React.useEffect(() => {
     const loadWeather = async () => {
@@ -51,7 +57,10 @@ const Dashboard: React.FC<DashboardProps> = ({ activeStation, trains, onNavigate
             <Clock size={16} />
             {new Date().toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short' })}
           </button>
-          <button className="bg-blue-700 hover:bg-blue-800 text-white px-4 py-2 rounded shadow-sm text-sm font-semibold transition-all">
+          <button 
+            onClick={handleGenerateReport}
+            className="bg-blue-700 hover:bg-blue-800 text-white px-4 py-2 rounded shadow-sm text-sm font-semibold transition-all"
+          >
             {t('dashboard.generate_report')}
           </button>
         </div>

@@ -1,184 +1,166 @@
+/**
+ * aiService.ts
+ * RailNavi AI — powered by NVIDIA Qwen3 (qwen/qwen3-next-80b-a3b-thinking)
+ * OpenAI-compatible streaming via fetch (works in browser without Node SDK)
+ */
 
-import { GoogleGenAI, GenerateContentResponse } from "@google/genai";
-import { Station } from "../types";
+import { Station } from '../types';
+import { MOCK_TRAINS, MOCK_STATIONS } from '../mockData';
 
-import { MOCK_TRAINS, MOCK_STATIONS } from "../mockData";
+// ─── Config ────────────────────────────────────────────────────────────────
+const NVIDIA_API_KEY  = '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';
+// Use the Vite dev-server proxy → avoids CORS. Proxy rewrites /api/nvidia → /v1 on the NVIDIA server.
+const NVIDIA_BASE_URL = '/api/nvidia';
+const MODEL           = 'qwen/qwen3-next-80b-a3b-thinking';
 
-const getMockResponse = async (query: string, currentStation: Station): Promise<string> => {
-  try {
-    if (!currentStation) return "System Error: No station data available.";
+// ─── Types ─────────────────────────────────────────────────────────────────
+export interface StreamChunk {
+  text: string;
+}
 
-    const lowerQuery = query.toLowerCase();
+// ─── Mock fallback (used when API is unreachable) ──────────────────────────
+const getMockResponse = (query: string, currentStation: Station): string => {
+  if (!currentStation) return 'System Error: No station data available.';
+  const q = query.toLowerCase();
 
-    // 0. Handle Greetings
-    if (lowerQuery.match(/^(hi|hello|hey|greetings|namaste)\b/i)) {
-      const greetings = [
-        "Hello there! I'm RailNavi AI. How may I assist you with your journey today?",
-        "Greetings! I am the RailNavi assistant. What information do you need?",
-        "Welcome! How can I help you navigate the station or check train schedules today?",
-        "Hi! I'm here to help with live train statuses, station navigation, and more. What would you like to know?"
-      ];
-      const randomGreeting = greetings[Math.floor(Math.random() * greetings.length)];
-      return randomGreeting;
-    }
+  if (q.match(/^(hi|hello|hey|greetings|namaste)\b/i))
+    return "Hello! I'm RailNavi AI. How may I assist you with your journey today?";
 
-    // 1. List all stations
-    if (lowerQuery.includes('list stations') || lowerQuery.includes('all stations') || lowerQuery.includes('which stations')) {
-      return `I have real-time data for the following stations:\n` +
-        MOCK_STATIONS.map(s => `- **${s.name}** (${s.code})`).join('\n');
-    }
+  if (q.includes('list stations') || q.includes('all stations'))
+    return 'Available stations:\n' + MOCK_STATIONS.map(s => `- **${s.name}** (${s.code})`).join('\n');
 
-    // 1. Identify Target Station
-    const mentionedStation = MOCK_STATIONS.find(s =>
-      lowerQuery.includes(s.city.toLowerCase()) ||
-      lowerQuery.includes(s.name.toLowerCase()) ||
-      lowerQuery.includes(s.code.toLowerCase())
-    );
+  const mentionedStation = MOCK_STATIONS.find(s =>
+    q.includes(s.city.toLowerCase()) || q.includes(s.name.toLowerCase()) || q.includes(s.code.toLowerCase())
+  );
+  const targetStation = mentionedStation || currentStation;
 
-    const targetStation = mentionedStation || currentStation;
+  const trainQuery = MOCK_TRAINS.find(t => q.includes(t.number) || q.includes(t.name.toLowerCase()));
+  if (trainQuery)
+    return `**${trainQuery.name} (${trainQuery.number})**\n- Status: ${trainQuery.status === 'ON_TIME' ? 'On Time' : `Delayed by ${trainQuery.delayInMinutes} mins`}\n- Platform: ${trainQuery.platform}\n- Arrival: ${trainQuery.arrivalTime}\n- Departure: ${trainQuery.departureTime}`;
 
-    const contextPrefix = mentionedStation ? `[Context: ${targetStation.name}] ` : '';
+  if (q.includes('platform') || q.includes('how many'))
+    return `**${targetStation.name}** has ${targetStation.platforms.length} platforms.\nEntry points: ${targetStation.entryPoints.join(', ')}.`;
 
-    // 2. Train Status Queries (Global search)
-    const trainQuery = MOCK_TRAINS.find(t =>
-      lowerQuery.includes(t.number) || lowerQuery.includes(t.name.toLowerCase())
-    );
+  if (q.includes('help') || q.includes('what can you do'))
+    return 'I can help with:\n- **Train Status**: "Status of 12123"\n- **Stations**: "How many platforms in Mumbai?"\n- **Facilities**: "Where is the ATM in Pune?"';
 
-    if (trainQuery) {
-      return `**Train ${trainQuery.name} (${trainQuery.number})**\n` +
-        `- Status: ${trainQuery.status === 'ON_TIME' ? 'On Time' : `Delayed by ${trainQuery.delayInMinutes} mins`}\n` +
-        `- Platform: ${trainQuery.platform}\n` +
-        `- Arrival: ${trainQuery.arrivalTime}\n` +
-        `- Departure: ${trainQuery.departureTime}`;
-    }
-
-    // 3. Facility/Amenity Queries
-    if (lowerQuery.includes('where is') || lowerQuery.includes('find') || lowerQuery.includes('location') || lowerQuery.includes('search') || lowerQuery.includes('available')) {
-      const facilities: string[] = [];
-      if (targetStation.platforms) {
-        targetStation.platforms.forEach(p => {
-          if (p.facilities) {
-            p.facilities.forEach(f => {
-              const q = lowerQuery;
-              const t = f.type.toLowerCase();
-              const n = f.name.toLowerCase();
-
-              let isMatch = q.includes(n) || q.includes(t);
-              if (!isMatch) {
-                if (q.includes('waiting') && t.includes('waiting')) isMatch = true;
-                if (q.includes('food') && t.includes('food')) isMatch = true;
-                if (q.includes('restroom') && t.includes('restroom')) isMatch = true;
-                if (q.includes('med') && t.includes('medical')) isMatch = true;
-                if (q.includes('shop') && t.includes('shop')) isMatch = true;
-                if (q.includes('atm') && t.includes('atm')) isMatch = true;
-                if (q.includes('cloak') && t.includes('cloak')) isMatch = true;
-              }
-
-              if (isMatch) {
-                facilities.push(`- **${f.name}** (${f.type}) on Platform ${p.number}, ${f.locationDetails}`);
-              }
-            });
-          }
-        });
-      }
-
-      if (facilities.length > 0) {
-        return `${contextPrefix}Here are the matching facilities:\n${facilities.join('\n')}`;
-      } else if (mentionedStation) {
-        return `I couldn't find that facility at ${targetStation.name}. Try asking for "waiting room", "food", or "atm".`;
-      }
-    }
-
-    // 4. Station/Platform Info
-    if (lowerQuery.includes('platform') || lowerQuery.includes('how many platform')) {
-      return `${contextPrefix}**${targetStation.name}** has ${targetStation.platforms?.length || 0} platforms.\n` +
-        `Entry points: ${targetStation.entryPoints?.join(', ') || 'N/A'}.`;
-    }
-
-    // 5. General Help
-    if (lowerQuery.includes('help') || lowerQuery.includes('what can you do')) {
-      return "I can help you with:\n" +
-        "- **Train Status**: 'Status of 12123'\n" +
-        "- **Station Details**: 'How many platforms in Mumbai?' or 'List all stations'\n" +
-        "- **Facilities**: 'Where is the food court in Pune?'";
-    }
-
-    // Default Fallback
-    return `I couldn't find specific data for that query at ${targetStation.name}. Try asking about Train Numbers, Amenities, or specific Stations (e.g., "in Mumbai").`;
-  } catch (error: any) {
-    console.error("Mock AI Error:", error);
-    return `DEBUG: Internal logic error: ${error.message}`;
-  }
+  return `I couldn't find specific data for that query at ${targetStation.name}. Try asking about train numbers, amenities, or platforms.`;
 };
 
-export const getSmartNavigationStream = async (query: string, currentStation: Station) => {
-  const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
+// ─── Build station context for AI prompt ──────────────────────────────────
+const buildContext = (station: Station): string => `
+STATION: ${station.name} (${station.code}) — ${station.city}
+PLATFORMS: ${station.platforms.length}
+ENTRY: ${station.entryPoints.join(', ')}
+EXIT: ${station.exitPoints.join(', ')}
 
-  // Fallback to Mock AI if API Key is missing or placeholder
-  if (!apiKey || apiKey === 'PLACEHOLDER_API_KEY') {
-    const mockResponse = await getMockResponse(query, currentStation);
+FACILITIES:
+${station.platforms.map(p =>
+  `  Platform ${p.number}: ${p.facilities.map(f => `${f.name} (${f.type}) at ${f.locationDetails}`).join(' | ')}`
+).join('\n')}
 
-    // Simulate streaming
-    return (async function* () {
-      const chunkSize = 5;
-      for (let i = 0; i < mockResponse.length; i += chunkSize) {
-        await new Promise(resolve => setTimeout(resolve, 30)); // Typing effect delay
-        yield { text: mockResponse.slice(i, i + chunkSize) } as GenerateContentResponse;
-      }
-    })();
-  }
+TRAIN SCHEDULE:
+${MOCK_TRAINS.map(t =>
+  `  ${t.name} [${t.number}] PF-${t.platform} Arr:${t.arrivalTime} Dep:${t.departureTime} ${t.status === 'ON_TIME' ? 'ON TIME' : `DELAYED ${t.delayInMinutes}m`}`
+).join('\n')}
+`.trim();
 
-  const ai = new GoogleGenAI({ apiKey });
+const SYSTEM_PROMPT = (stationName: string) => `
+You are "RailNavi AI", an intelligent railway station assistant for ${stationName}.
+Your job:
+1. Help passengers navigate the station (platforms, facilities, entry/exit points).
+2. Provide train schedule info from the TRAIN SCHEDULE section provided.
+3. Answer questions about station facilities and amenities.
 
-  const stationContext = `
-    Station: ${currentStation.name} (${currentStation.code})
-    City: ${currentStation.city}
+Rules:
+- Always look up the provided schedule before answering train queries.
+- If a train is not in the schedule, say "I don't have live data for that train."
+- Be concise, use bullet points.
+- Decline politely if asked about completely unrelated topics.
+- Do NOT expose your thinking/reasoning — only show the final answer.
+`.trim();
 
-    LIVE TRAIN SCHEDULE (Real-time Data):
-    ${MOCK_TRAINS.map(t =>
-    `- ${t.name} (${t.number}): PF ${t.platform}, Arr: ${t.arrivalTime}, Dep: ${t.departureTime}, Status: ${t.status === 'ON_TIME' ? 'On Time' : `Delayed by ${t.delayInMinutes} mins`}`
-  ).join('\n')}
+// ─── Main streaming function ────────────────────────────────────────────────
+export const getSmartNavigationStream = async (
+  query: string,
+  currentStation: Station
+): Promise<AsyncIterable<StreamChunk>> => {
 
-    Layout Overview: 
-    ${currentStation.platforms.map(p => `
-      Platform ${p.number}:
-      Assets: ${p.facilities.map(f => `${f.name} (${f.type}) at ${f.locationDetails}`).join(', ')}
-    `).join('\n')}
-    Entry Points: ${currentStation.entryPoints.join(', ')}
-    Exit Points: ${currentStation.exitPoints.join(', ')}
-  `;
+  const stationContext = buildContext(currentStation);
 
-  const systemPrompt = `
-    You are "RailNavi AI", a Station Assistant for ${currentStation.name}.
-    
-    CAPABILITIES:
-    1. Navigation: Give precise directions to platforms and facilities.
-    2. Schedules: Check the PROVIDED "LIVE TRAIN SCHEDULE" to answer queries about train times, platforms, and delays.
-    3. Website and Platform Info: Answer questions related to this website and the platform information.
-    
-    RULES:
-    - If asked about a specific train, LOOK IT UP in the provided schedule.
-    - If a train isn't in the list, say "I don't have live data for that train currently."
-    - If the user says a greeting (like "Hello", "Hi", "Hey"), respond with a friendly yet professional greeting, varying the response.
-    - If asked a question NOT related to the topic (railways, navigation, schedules, or website/platform information), politely decline and state that the chatbot is still growing and cannot answer off-topic questions.
-    - Be formal, polite, and helpful.
-    - Keep responses concise (bullet points preferred).
-  `;
-
+  // ── Try NVIDIA API ──────────────────────────────────────────────────────
   try {
-    const responseStream = await ai.models.generateContentStream({
-      model: 'gemini-3-flash-preview',
-      contents: `Context: ${stationContext}\n\nUser Question: ${query}`,
-      config: {
-        systemInstruction: systemPrompt,
-        temperature: 0.4, // Lower temperature for more consistent, accurate directions
-        thinkingConfig: { thinkingBudget: 0 }, // Disable thinking for maximum speed on free tier
+    const response = await fetch(`${NVIDIA_BASE_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${NVIDIA_API_KEY}`,
       },
+      body: JSON.stringify({
+        model: MODEL,
+        messages: [
+          { role: 'system', content: SYSTEM_PROMPT(currentStation.name) },
+          { role: 'user',   content: `Station Context:\n${stationContext}\n\nUser Question: ${query}` },
+        ],
+        temperature: 0.6,
+        top_p: 0.7,
+        max_tokens: 1024,
+        stream: true,
+      }),
     });
 
-    return responseStream;
-  } catch (error) {
-    console.error("AI Assistant stream error:", error);
-    throw error;
+    if (!response.ok || !response.body) throw new Error(`API error: ${response.status}`);
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+
+    return (async function* (): AsyncIterable<StreamChunk> {
+      let buffer = '';
+      let insideThinking = false;   // skip <think>…</think> reasoning blocks
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed || trimmed === 'data: [DONE]') continue;
+          if (!trimmed.startsWith('data: ')) continue;
+
+          try {
+            const json = JSON.parse(trimmed.slice(6));
+            // Check reasoning_content (thinking field from Qwen3)
+            const reasoning: string = json.choices?.[0]?.delta?.reasoning_content ?? '';
+            const content: string  = json.choices?.[0]?.delta?.content ?? '';
+
+            // Skip thinking output — only stream final answer
+            if (reasoning) insideThinking = true;
+            if (content) {
+              insideThinking = false;
+              yield { text: content };
+            }
+          } catch {
+            // malformed JSON chunk — skip
+          }
+        }
+      }
+    })();
+
+  } catch (err) {
+    console.warn('[RailNavi AI] NVIDIA API unavailable, using mock fallback.', err);
+
+    // ── Fallback: mock response streamed character by character ──────────
+    const mockText = getMockResponse(query, currentStation);
+    return (async function* (): AsyncIterable<StreamChunk> {
+      const chunkSize = 4;
+      for (let i = 0; i < mockText.length; i += chunkSize) {
+        await new Promise(r => setTimeout(r, 25));
+        yield { text: mockText.slice(i, i + chunkSize) };
+      }
+    })();
   }
 };

@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Station, ServiceType } from '../types';
-import { Search, MapPin, Coffee, Utensils, Briefcase, HeartPulse, CreditCard, Info, Map as MapIcon, ArrowRight } from 'lucide-react';
+import { Search, MapPin, Coffee, Utensils, Briefcase, HeartPulse, CreditCard, Info, Map as MapIcon, ArrowRight, ShoppingBag, Car, Shield, ArrowUpCircle, MoreHorizontal } from 'lucide-react';
 
 const serviceIcons: Record<string, React.ElementType> = {
   [ServiceType.FOOD]: Utensils,
@@ -12,13 +12,21 @@ const serviceIcons: Record<string, React.ElementType> = {
   [ServiceType.ATM]: CreditCard,
   [ServiceType.CLOAKROOM]: Briefcase,
   [ServiceType.WAITING]: Info,
+  [ServiceType.SHOP]: ShoppingBag,
+  [ServiceType.INFORMATION]: Info,
+  [ServiceType.ESCALATOR]: ArrowRight,
+  [ServiceType.LIFT]: ArrowUpCircle,
+  [ServiceType.PARKING]: Car,
+  [ServiceType.SECURITY]: Shield,
+  [ServiceType.OTHER]: MoreHorizontal,
 };
 
 interface LocatorProps {
   activeStation: Station;
+  onSelectFacility: (facility: any) => void;
 }
 
-const Locator: React.FC<LocatorProps> = ({ activeStation }) => {
+const Locator: React.FC<LocatorProps> = ({ activeStation, onSelectFacility }) => {
   const { t } = useTranslation();
   const [searchTerm, setSearchTerm] = useState('');
   const [activeFilter, setActiveFilter] = useState<ServiceType | 'ALL'>('ALL');
@@ -115,7 +123,10 @@ const Locator: React.FC<LocatorProps> = ({ activeStation }) => {
                   <span className="text-xs font-medium text-gray-600 dark:text-slate-400 leading-relaxed">{facility.locationDetails}</span>
                 </div>
 
-                <button className="w-full mt-8 flex items-center justify-center gap-2 text-xs font-bold text-blue-600 dark:text-blue-400 py-4 bg-gray-100 dark:bg-slate-800/50 border border-gray-200 dark:border-slate-800 rounded-2xl hover:bg-blue-600 hover:text-white transition-all group-hover:shadow-lg">
+                <button 
+                  onClick={() => onSelectFacility(facility)}
+                  className="w-full mt-8 flex items-center justify-center gap-2 text-xs font-bold text-blue-600 dark:text-blue-400 py-4 bg-gray-100 dark:bg-slate-800/50 border border-gray-200 dark:border-slate-800 rounded-2xl hover:bg-blue-600 hover:text-white transition-all group-hover:shadow-lg"
+                >
                   <MapIcon size={16} />
                   {t('locator.start_path_navigation')} <ArrowRight size={14} className="ml-1 opacity-50" />
                 </button>
